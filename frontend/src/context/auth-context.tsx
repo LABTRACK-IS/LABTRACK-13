@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 
 export interface AuthContextType {
   user: any;
@@ -6,24 +6,28 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   login: (user: any, token?: string) => void;
   setSession: (user: any, token?: string) => void;
-    updateUser: (user: any) => void;
+  updateUser: (user: any) => void;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<any>(null);
-  const [token, setToken] = useState<string | null>(null);
-
-  useEffect(() => {
+  const [user, setUser] = useState<any>(() => {
     try {
-      const rawUser = sessionStorage.getItem("labtrack_user") || localStorage.getItem("labtrack_user");
-      const rawToken = sessionStorage.getItem("labtrack_token") || localStorage.getItem("labtrack_token");
-      if (rawUser) setUser(JSON.parse(rawUser));
-      if (rawToken) setToken(rawToken);
-    } catch (e) {}
-  }, []);
+      const rawUser = sessionStorage.getItem("labtrack_user");
+      return rawUser ? JSON.parse(rawUser) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [token, setToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem("labtrack_token");
+    } catch {
+      return null;
+    }
+  });
 
   const setSession = (u: any, t?: string) => {
     setUser(u);
@@ -37,20 +41,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    const roleLower = String(user?.role || '').toLowerCase();
     setUser(null);
     setToken(null);
     sessionStorage.removeItem("labtrack_user");
     sessionStorage.removeItem("labtrack_token");
+    sessionStorage.removeItem("labtrack_pin_verified");
     localStorage.removeItem("labtrack_user");
     localStorage.removeItem("labtrack_token");
+    if (roleLower.includes('instructor') || roleLower.includes('teacher')) {
+      localStorage.removeItem("labtrack_portal_session_instructor");
+    } else if (roleLower.includes('admin') || roleLower.includes('tech')) {
+      localStorage.removeItem("labtrack_portal_session_admin");
+    } else {
+      localStorage.removeItem("labtrack_portal_session_admin");
+      localStorage.removeItem("labtrack_portal_session_instructor");
+    }
+    window.dispatchEvent(new Event("labtrack-auth-updated"));
   };
 
-  
   const updateUser = (u: any) => {
     setUser(u);
     sessionStorage.setItem("labtrack_user", JSON.stringify(u));
+    try {
+      const roleLower = String(u?.role || '').toLowerCase();
+      const key =
+        roleLower.includes('instructor') || roleLower.includes('teacher')
+          ? 'labtrack_portal_session_instructor'
+          : 'labtrack_portal_session_admin';
+      const existing = localStorage.getItem(key);
+      if (existing) {
+        const parsed = JSON.parse(existing);
+        localStorage.setItem(key, JSON.stringify({ ...parsed, userStr: JSON.stringify(u) }));
+      }
+    } catch {}
   };
-return (
+
+  return (
     <AuthContext.Provider value={{ user, token, isAuthenticated: !!token || !!user, login, setSession, updateUser, logout }}>
       {children}
     </AuthContext.Provider>
